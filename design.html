@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lcf::gui 架构设计文档</title>
+<style>
+  :root {
+    --bg: #0c1017;
+    --bg-elevated: #131924;
+    --bg-card: #171e2b;
+    --bg-code: #0f141e;
+    --border: #253045;
+    --border-subtle: #1d2638;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.12);
+    --accent-2: #a78bfa;
+    --accent-2-soft: rgba(167, 139, 250, 0.12);
+    --accent-3: #34d399;
+    --accent-3-soft: rgba(52, 211, 153, 0.12);
+    --accent-warn: #fbbf24;
+    --accent-warn-soft: rgba(251, 191, 36, 0.12);
+    --svg-bg: #101622;
+    --svg-node: #182133;
+    --svg-node-highlight: #172b42;
+    --svg-stroke: #334666;
+    --svg-arrow: #60a5fa;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
+    --sidebar-w: 268px;
+  }
+
+  [data-theme="light"] {
+    --bg: #f8fafc;
+    --bg-elevated: #ffffff;
+    --bg-card: #ffffff;
+    --bg-code: #f1f5f9;
+    --border: #dbe3ee;
+    --border-subtle: #e6ecf4;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-dim: #64748b;
+    --accent: #0284c7;
+    --accent-soft: rgba(2, 132, 199, 0.09);
+    --accent-2: #7c3aed;
+    --accent-2-soft: rgba(124, 58, 237, 0.09);
+    --accent-3: #059669;
+    --accent-3-soft: rgba(5, 150, 105, 0.09);
+    --accent-warn: #d97706;
+    --accent-warn-soft: rgba(217, 119, 6, 0.10);
+    --svg-bg: #f8fafc;
+    --svg-node: #ffffff;
+    --svg-node-highlight: #e0f2fe;
+    --svg-stroke: #cbd5e1;
+    --svg-arrow: #0284c7;
+    --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    scroll-behavior: smooth;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.72;
+  }
+
+  body {
+    margin: 0;
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--sidebar-w);
+    height: 100vh;
+    background: var(--bg-elevated);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 20;
+  }
+
+  .sidebar-header {
+    padding: 20px 20px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--accent);
+    letter-spacing: -0.02em;
+  }
+
+  .brand-sub {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+
+  .theme-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: all 0.15s ease;
+  }
+  .theme-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .toc {
+    padding: 14px 12px 24px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  .toc-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    padding: 0 10px 8px;
+    font-weight: 600;
+  }
+
+  .toc a {
+    display: block;
+    padding: 6px 10px;
+    margin: 2px 0;
+    border-radius: 7px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 13.5px;
+    line-height: 1.4;
+    border-left: 2px solid transparent;
+    transition: all 0.15s ease;
+  }
+
+  .toc a:hover {
+    color: var(--text);
+    background: var(--accent-soft);
+  }
+
+  .toc a.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-left-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .toc a.sub {
+    padding-left: 22px;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+  .toc a.sub.active { color: var(--accent); }
+
+  /* Main content */
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    min-width: 0;
+    padding: 40px 48px 96px;
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  /* Hero */
+  .hero {
+    padding-bottom: 28px;
+    margin-bottom: 36px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .badge {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+  }
+  .badge.cyan { color: var(--accent); background: var(--accent-soft); border-color: rgba(56, 189, 248, 0.3); }
+  .badge.purple { color: var(--accent-2); background: var(--accent-2-soft); border-color: rgba(167, 139, 250, 0.3); }
+  .badge.green { color: var(--accent-3); background: var(--accent-3-soft); border-color: rgba(52, 211, 153, 0.3); }
+
+  h1 {
+    margin: 0 0 12px;
+    font-size: 32px;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+
+  h1 code {
+    font-size: 0.92em;
+    color: var(--accent);
+    background: transparent;
+    padding: 0;
+    border: none;
+  }
+
+  .lead {
+    margin: 0;
+    font-size: 15.5px;
+    color: var(--text-muted);
+  }
+
+  /* Headings */
+  section {
+    margin-top: 48px;
+    scroll-margin-top: 24px;
+  }
+
+  h2 {
+    font-size: 22px;
+    margin: 0 0 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    letter-spacing: -0.01em;
+  }
+
+  h2 .sec-num {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-weight: 700;
+  }
+
+  h3 {
+    font-size: 16.5px;
+    margin: 26px 0 10px;
+    color: var(--text);
+    scroll-margin-top: 24px;
+  }
+
+  p { margin: 10px 0 14px; }
+
+  ul, ol {
+    margin: 10px 0 16px;
+    padding-left: 22px;
+  }
+
+  li { margin: 6px 0; }
+  li strong { color: var(--text); }
+
+  /* Inline code & blocks */
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.87em;
+    background: var(--bg-code);
+    border: 1px solid var(--border-subtle);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: var(--accent);
+  }
+
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 14px 0 18px;
+    line-height: 1.55;
+  }
+
+  pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: var(--text);
+    font-size: 13px;
+  }
+
+  .kw { color: var(--accent-2); font-weight: 600; }
+  .ty { color: var(--accent); }
+  .cm { color: var(--text-dim); font-style: italic; }
+  .num { color: var(--accent-warn); }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 14px 0 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  th, td {
+    text-align: left;
+    padding: 11px 15px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: top;
+  }
+
+  th {
+    background: var(--bg-elevated);
+    font-weight: 600;
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  tr:last-child td { border-bottom: none; }
+  td.num-col, th.num-col { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
+  tr.total-row td {
+    background: var(--accent-soft);
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  /* Callouts & Cards */
+  .callout {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    background: var(--bg-card);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 16px 0 20px;
+  }
+  .callout.purple { border-left-color: var(--accent-2); }
+  .callout.green { border-left-color: var(--accent-3); }
+  .callout.warn { border-left-color: var(--accent-warn); }
+
+  .callout-title {
+    font-weight: 700;
+    font-size: 13.5px;
+    margin-bottom: 6px;
+    color: var(--text);
+  }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 16px 0 20px;
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+  }
+
+  .card-title {
+    font-weight: 700;
+    font-size: 14.5px;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-muted);
+  }
+
+  /* Diagrams */
+  .diagram-card {
+    background: var(--svg-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin: 16px 0 22px;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+  }
+
+  .diagram-caption {
+    font-size: 12px;
+    color: var(--text-dim);
+    text-align: center;
+    margin-top: 10px;
+    font-family: var(--font-mono);
+  }
+
+  svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Roadmap */
+  .roadmap {
+    display: grid;
+    gap: 12px;
+    margin: 16px 0;
+  }
+
+  .phase {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    align-items: start;
+  }
+
+  .phase-tag {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 7px;
+    padding: 4px 10px;
+    text-align: center;
+  }
+
+  .phase h4 {
+    margin: 0 0 4px;
+    font-size: 14.5px;
+  }
+
+  .phase p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 960px) {
+    body { display: block; }
+    .sidebar {
+      position: static;
+      width: 100%;
+      height: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
+    .toc { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 14px; }
+    .toc-title, .toc a.sub { display: none; }
+    .toc a { font-size: 12.5px; padding: 4px 9px; border-left: none; }
+    .main { margin-left: 0; padding: 24px 18px 64px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .phase { grid-template-columns: 1fr; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div>
+      <span class="brand">lcf::gui</span>
+      <span class="brand-sub">Architecture Design Doc</span>
+    </div>
+    <button class="theme-btn" id="themeToggle" type="button">切换亮色</button>
+  </div>
+  <nav class="toc" id="toc">
+    <div class="toc-title">目录导航</div>
+    <a href="#sec-1">1. 设计目标与边界原则</a>
+    <a href="#sec-2">2. 整体分层与依赖拓扑</a>
+    <a href="#sec-2-1" class="sub">2.1 四层逻辑架构</a>
+    <a href="#sec-2-2" class="sub">2.2 模块编译依赖图</a>
+    <a href="#sec-3">3. 数据流与异步调度模型</a>
+    <a href="#sec-3-1" class="sub">3.1 调度结果契约</a>
+    <a href="#sec-3-2" class="sub">3.2 同步与异步驱动统一</a>
+    <a href="#sec-3-3" class="sub">3.3 平台副作用回流</a>
+    <a href="#sec-4">4. 保留模式内核与 Docking</a>
+    <a href="#sec-5">5. 渲染中间层与资源生命周期</a>
+    <a href="#sec-6">6. 字体与 TextLayout 协议</a>
+    <a href="#sec-7">7. 动画双通道与 Shader 协议</a>
+    <a href="#sec-7-1" class="sub">7.1 动画快慢双通道</a>
+    <a href="#sec-7-2" class="sub">7.2 单 Pass vs 多 Pass</a>
+    <a href="#sec-7-3" class="sub">7.3 协议硬约定</a>
+    <a href="#sec-7-4" class="sub">7.4 Slang 与 CPU 软光栅</a>
+    <a href="#sec-8">8. 规模估算与演进路线</a>
+  </nav>
+</aside>
+
+<main class="main">
+  <div class="container">
+
+    <header class="hero">
+      <div class="badges">
+        <span class="badge cyan">C++23+</span>
+        <span class="badge purple">Retained Widget → CommandBuffer</span>
+        <span class="badge green">Zero Built-in Renderer / Font / Timer</span>
+        <span class="badge">Protocol-Driven Shader Effects</span>
+      </div>
+      <h1><code>lcf::gui</code> 架构设计文档</h1>
+      <p class="lead">
+        面向 C++23+ 的分层式、零第三方依赖核心 GUI 架构：对外提供统一的保留模式 Widget 与动画协议，中间层输出自包含、不可变的绘制指令流；不内置渲染后端、字体库、着色器编译器、定时器和线程，将调度权完全交还给宿主与 <code>async</code> 运行时。
+      </p>
+    </header>
+
+    <!-- Section 1 -->
+    <section id="sec-1">
+      <h2><span class="sec-num">01</span> 设计目标与边界原则</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 150px;">维度</th>
+              <th style="width: 260px;">核心决策</th>
+              <th>边界说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>编程范式</strong></td>
+              <td>对外统一保留模式（Retained Widget Tree）</td>
+              <td>避免维护两套控件 / 布局 / Docking；局部手绘或动态调试通过 <code>CanvasWidget</code> 直接写入原语补充。</td>
+            </tr>
+            <tr>
+              <td><strong>驱动模式</strong></td>
+              <td>同步渲染循环 &amp; 异步事件驱动双支持</td>
+              <td>GUI 本身非系统服务；同步 / 异步仅取决于外部 <code>async</code> 调度方式，核心代码零改动。</td>
+            </tr>
+            <tr>
+              <td><strong>时间模型</strong></td>
+              <td>纯确定性数值计算</td>
+              <td>零内置线程、零定时器、零系统时钟调用；时间完全由外部注入单调时间戳。</td>
+            </tr>
+            <tr>
+              <td><strong>渲染解耦</strong></td>
+              <td>只提供接入协议，不内置渲染后端</td>
+              <td>中间层输出高层 2D 绘制原语流（<code>CommandBuffer</code>），对 Vulkan / DX12 / Metal / CPU 软光栅均友好。</td>
+            </tr>
+            <tr>
+              <td><strong>字体解耦</strong></td>
+              <td>只提供 <code>TextLayout</code> 排版协议，不内置字体库</td>
+              <td>核心无字形光栅化、Atlas 与复杂 Shaping 负担，可从 <code>stb_truetype</code> 平滑升级至 DirectWrite / CoreText / HarfBuzz。</td>
+            </tr>
+            <tr>
+              <td><strong>动画与 Shader</strong></td>
+              <td>语言无关的 Effect / Pass 协议</td>
+              <td>核心不绑定 Slang；通过协议反转依赖，支持 <code>gui_slang_lib -&gt; gui -&gt; Animation -&gt; backend</code> 插件化协作。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 2 -->
+    <section id="sec-2">
+      <h2><span class="sec-num">02</span> 整体分层与依赖拓扑</h2>
+
+      <h3 id="sec-2-1">2.1 四层逻辑架构</h3>
+      <div class="diagram-card">
+        <svg viewBox="0 0 860 318" width="860" height="318" aria-label="四层逻辑架构图">
+          <rect x="20" y="14" width="820" height="64" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.5"/>
+          <text x="40" y="39" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 4 · 调度与组装层 (App + async)</text>
+          <text x="40" y="61" fill="var(--text-muted)" font-size="12.5">同步循环：Inline 直连，每帧 feedInput → tick → buildCommands → submit ｜ 异步循环：按脏通知 / Timer / VSync 唤醒，Mailbox 投递，静止 0% CPU</text>
+
+          <rect x="20" y="92" width="820" height="60" rx="10" fill="var(--svg-node)" stroke="var(--accent)" stroke-width="1.5"/>
+          <text x="40" y="117" fill="var(--accent)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 3 · 保留模式接口层 (Widgets + Docking + Animation 描述)</text>
+          <text x="40" y="138" fill="var(--text-muted)" font-size="12.5">控件树、Docking 分割与标签容器、声明式动画与 Effect 挂载、CanvasWidget 原语逃生舱</text>
+
+          <rect x="20" y="166" width="820" height="64" rx="10" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1.5"/>
+          <text x="40" y="191" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 2 · 状态与计算内核 (Core Engine)</text>
+          <text x="40" y="213" fill="var(--text-muted)" font-size="12.5">Arena 节点池、样式继承、脏标记传播、多 Pass 约束布局、Hit-test &amp; Capture/Bubble 事件路由、子树命令缓存</text>
+
+          <rect x="20" y="244" width="820" height="60" rx="10" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="40" y="269" fill="var(--text)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 1 · 纯数据协议层 (Protocol / ABI)</text>
+          <text x="40" y="290" fill="var(--text-muted)" font-size="12.5">不可变 CommandBuffer / FramePacket、Effect 协议、TextLayout 协议、InputBatch &amp; PlatformIntents、Epoch 资源回收</text>
+        </svg>
+        <div class="diagram-caption">Figure 2.1 — 四层逻辑架构视图</div>
+      </div>
+
+      <h3 id="sec-2-2">2.2 模块编译依赖图（无环 DAG）</h3>
+      <p>核心库 <code>gui_core</code> 位于依赖最底端，零外部图形 / 字体 / 着色器依赖；着色器资产库与各平台后端均面向协议实现，彼此完全解耦：</p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 860 310" width="860" height="310" aria-label="模块编译依赖无环图">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-arrow)"/>
+            </marker>
+          </defs>
+
+          <!-- gui_core -->
+          <rect x="245" y="16" width="370" height="74" rx="11" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="2"/>
+          <text x="430" y="42" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="15" font-weight="700">gui_core (纯 C++23 零依赖)</text>
+          <text x="430" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="12">Widget / 布局 / 交互 / Docking / Animation 状态</text>
+          <text x="430" y="81" text-anchor="middle" fill="var(--text-dim)" font-size="11.5">CommandBuffer · Effect ABI · TextLayout ABI</text>
+
+          <!-- Middle row -->
+          <rect x="30" y="136" width="235" height="68" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.5"/>
+          <text x="147" y="162" text-anchor="middle" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">gui_slang_lib</text>
+          <text x="147" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="12">标准 Slang 动效 / 主题资产</text>
+          <text x="147" y="197" text-anchor="middle" fill="var(--text-dim)" font-size="11">可替换为 WGSL / 纯 CPU 皮肤</text>
+
+          <rect x="312" y="136" width="236" height="68" rx="10" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1.5"/>
+          <text x="430" y="162" text-anchor="middle" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">font_adapters</text>
+          <text x="430" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="12">实现 TextLayout 协议</text>
+          <text x="430" y="197" text-anchor="middle" fill="var(--text-dim)" font-size="11">stb_truetype / FreeType / DW / CT</text>
+
+          <rect x="595" y="136" width="235" height="68" rx="10" fill="var(--svg-node)" stroke="var(--accent-warn)" stroke-width="1.5"/>
+          <text x="712" y="162" text-anchor="middle" fill="var(--accent-warn)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">render_backends</text>
+          <text x="712" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="12">消费 CommandBuffer + 编译执行</text>
+          <text x="712" y="197" text-anchor="middle" fill="var(--text-dim)" font-size="11">Vulkan / DX12 / Metal / CPU 软渲</text>
+
+          <!-- Bottom App + async -->
+          <rect x="220" y="242" width="420" height="54" rx="10" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.6"/>
+          <text x="430" y="266" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="14" font-weight="700">App + async 运行时</text>
+          <text x="430" y="285" text-anchor="middle" fill="var(--text-muted)" font-size="12">组装 Window (lcf::win) / Timer / VSync / Mailbox Sink</text>
+
+          <!-- Arrows (dependency direction: points to depended-on module) -->
+          <path d="M 147 136 L 147 112 L 330 112 L 330 92" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 430 136 L 430 92" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 712 136 L 712 112 L 530 112 L 530 92" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+          <path d="M 300 242 L 300 222 L 147 222 L 147 206" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 430 242 L 430 206" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <path d="M 560 242 L 560 222 L 712 222 L 712 206" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arrow)"/>
+        </svg>
+        <div class="diagram-caption">Figure 2.2 — 编译依赖方向（箭头表示依赖指向，零循环依赖）</div>
+      </div>
+    </section>
+
+    <!-- Section 3 -->
+    <section id="sec-3">
+      <h2><span class="sec-num">03</span> 数据流与异步调度模型（Source → Operator → Sink）</h2>
+      <p>
+        在实际应用中，<strong>GUI 并非类似 <code>FileWatcher</code> 的常驻系统服务，而是一个有状态的纯转换算子（Stateful Operator）</strong>；真正与 OS 阻塞 / 唤醒打交道的只有外部事件源，渲染器则是最终的消费者（Sink / Receiver）。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 860 250" width="860" height="250" aria-label="响应式数据流与反馈闭环图">
+          <defs>
+            <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-arrow)"/>
+            </marker>
+            <marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent-2)"/>
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent-3)"/>
+            </marker>
+          </defs>
+
+          <!-- Sources -->
+          <text x="102" y="20" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="11.5">Sources / OS 系统服务</text>
+          <rect x="20" y="30" width="165" height="36" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.4"/>
+          <text x="102" y="53" text-anchor="middle" fill="var(--text)" font-size="12.5">Window (lcf::win)</text>
+
+          <rect x="20" y="78" width="165" height="36" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.4"/>
+          <text x="102" y="101" text-anchor="middle" fill="var(--text)" font-size="12.5">App State / IO</text>
+
+          <rect x="20" y="126" width="165" height="36" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.4"/>
+          <text x="102" y="149" text-anchor="middle" fill="var(--text)" font-size="12.5">Timer / VSync</text>
+
+          <!-- async hub -->
+          <rect x="235" y="64" width="115" height="64" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.6"/>
+          <text x="292" y="92" text-anchor="middle" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="13" font-weight="700">async</text>
+          <text x="292" y="111" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">聚合与调度</text>
+
+          <!-- GUI Operator -->
+          <text x="495" y="20" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="11.5">Stateful Operator</text>
+          <rect x="395" y="50" width="200" height="92" rx="11" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="2"/>
+          <text x="495" y="82" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="14" font-weight="700">GUI Core</text>
+          <text x="495" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="12">纯数值确定性状态机</text>
+          <text x="495" y="123" text-anchor="middle" fill="var(--text-dim)" font-size="11">零线程 · 零定时器 · 零 OS 调用</text>
+
+          <!-- Renderer Sink -->
+          <text x="760" y="20" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="11.5">Terminal Sink / Receiver</text>
+          <rect x="680" y="56" width="160" height="80" rx="10" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1.8"/>
+          <text x="760" y="88" text-anchor="middle" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">Renderer</text>
+          <text x="760" y="108" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">VK / DX12 / Metal / CPU</text>
+          <text x="760" y="124" text-anchor="middle" fill="var(--text-dim)" font-size="11">Present</text>
+
+          <!-- Forward Arrows -->
+          <path d="M 185 48 L 210 48 L 210 84 L 233 84" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <path d="M 185 96 L 233 96" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <path d="M 185 144 L 210 144 L 210 108 L 233 108" fill="none" stroke="var(--svg-arrow)" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+          <path d="M 350 96 L 393 96" fill="none" stroke="var(--svg-arrow)" stroke-width="1.8" marker-end="url(#arr2)"/>
+          <path d="M 595 96 L 678 96" fill="none" stroke="var(--accent-3)" stroke-width="1.8" marker-end="url(#arr-green)"/>
+          <text x="636" y="84" text-anchor="middle" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="10.5">FramePacket</text>
+          <text x="636" y="112" text-anchor="middle" fill="var(--text-dim)" font-size="10.5">直连 / Mailbox</text>
+
+          <!-- Feedback 1: next_schedule -->
+          <path d="M 465 142 L 465 190 L 292 190 L 292 130" fill="none" stroke="var(--accent-2)" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#arr-purple)"/>
+          <text x="380" y="182" text-anchor="middle" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="11">FrameSchedule (vsync / next_deadline)</text>
+
+          <!-- Feedback 2: platform_intents -->
+          <path d="M 525 142 L 525 224 L 102 224 L 102 164" fill="none" stroke="var(--svg-arrow)" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arr2)"/>
+          <text x="320" y="216" text-anchor="middle" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="11">PlatformIntents (光标 / IME / 剪贴板 → 经 async 回流 Window)</text>
+        </svg>
+        <div class="diagram-caption">Figure 3.1 — 主数据流与两条异步反馈闭环</div>
+      </div>
+
+      <h3 id="sec-3-1">3.1 调度结果契约（区分连续动画与离散定时）</h3>
+      <p>GUI 核心不持有任何定时器，仅在每次推进后纯算术返回下一次调度需求，由 <code>async</code> 挂接 Timer 或 VSync：</p>
+      <pre><code><span class="kw">struct</span> <span class="ty">FrameSchedule</span> {
+    <span class="kw">bool</span> needs_render = <span class="kw">false</span>;                      <span class="cm">// 本轮是否产生新的 CommandBuffer 需要提交 Sink</span>
+    <span class="kw">bool</span> wants_vsync_frame = <span class="kw">false</span>;                 <span class="cm">// 是否存在布局/滚动类连续动画（宿主按 VSync 推进）</span>
+    <span class="ty">std::optional</span>&lt;<span class="ty">std::uint64_t</span>&gt; next_deadline_ns;  <span class="cm">// 最近一次离散定时点（光标闪烁、Tooltip 延迟、长按）</span>
+};</code></pre>
+      <ul>
+        <li><strong>连续动画不硬编码 <code>+16ms</code></strong>：通过 <code>wants_vsync_frame</code> 让宿主对齐真实显示器刷新率（60 / 120 / 144Hz）与 VSync 相位，避免微卡顿。</li>
+        <li><strong>离散定时走 <code>next_deadline_ns</code></strong>：如光标 500ms 闪烁、Tooltip 400ms 弹出，直接交给 <code>async</code> 定时器或 <code>Display::waitUntil(deadline)</code>。</li>
+        <li><strong>确定性单元测试</strong>：外部直接传入 <code>now_ns = 0, 16ms, 500ms</code> 即可无 <code>sleep</code> 瞬时验证全部交互与动画状态机。</li>
+      </ul>
+
+      <h3 id="sec-3-2">3.2 同步与异步驱动统一</h3>
+      <div class="card-grid">
+        <div class="card">
+          <div class="card-title"><span style="color: var(--accent);">●</span> 同步渲染循环（游戏 / 3D 编辑器）</div>
+          <p>宿主每帧顺序调用 <code>feedInput</code> → <code>tick(now)</code> → <code>draw_command_of(root)</code> → <code>submit</code>。<strong>若未脏且无活跃布局动画，直接 O(1) 返回缓存指令视图</strong>，几乎零开销。</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span style="color: var(--accent-2);">●</span> 异步事件驱动（桌面应用 / 独立渲染线程）</div>
+          <p>仅当输入改变交互状态、业务修改 Widget 属性或 <code>deadline</code> 到达时触发通知并重建脏区；通过 <strong>Mailbox（最新帧覆盖）</strong> 投递给渲染 Sink 避免延迟堆积；静止时休眠 0% CPU。</p>
+        </div>
+      </div>
+
+      <h3 id="sec-3-3">3.3 平台副作用的纯数据回流</h3>
+      <p>修改鼠标光标形状、更新 IME 候选框屏幕矩形、剪贴板读写请求、关闭 / 聚焦窗口请求，均不通过 GUI 内部直接调 OS API，而是作为纯数据列表 <code>PlatformIntents</code> 随帧输出，由 <code>async</code> 统一路由回 <code>Window</code> Sink。</p>
+    </section>
+
+    <!-- Section 4 -->
+    <section id="sec-4">
+      <h2><span class="sec-num">04</span> 保留模式内核与 Docking 设计</h2>
+      <div class="card-grid">
+        <div class="card">
+          <div class="card-title">内存与细粒度脏传播</div>
+          <p>采用 Arena / SlotMap 句柄管理 Widget 节点，避免散落堆分配与悬空指针；区分 <code>eLayoutDirty</code>、<code>ePaintDirty</code>、<code>eSubtreeDirty</code>，最小化重排与重录范围。</p>
+        </div>
+        <div class="card">
+          <div class="card-title">多 Pass 约束布局与事件路由</div>
+          <p>Measure / Arrange 约束布局（类 Flexbox / Box Model + 虚拟滚动），无单 Pass 布局闪烁；树形 Hit-test 支持 Capture → Target → Bubble、焦点链、Tab 导航与 IME Preedit。</p>
+        </div>
+        <div class="card">
+          <div class="card-title">子树命令缓存与脏矩形</div>
+          <p>支持 <code>draw_command_of(widget)</code> 子树切片缓存：未脏容器直接拼接缓存切片跳过重录，并同步输出 <code>dirty_rects</code> 供 CPU 软光栅跳过未变像素。</p>
+        </div>
+        <div class="card">
+          <div class="card-title">单窗口 Docking 与动态手绘出口</div>
+          <p>核心内置单窗口 SplitTree + Tab 合并拖拽 + 停靠预览 + 布局序列化（全平台含 Wayland 稳定）；Multi-Viewports 仅留可选协议抽象。局部即时手绘通过 <code>CanvasWidget</code> 补充。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5 -->
+    <section id="sec-5">
+      <h2><span class="sec-num">05</span> 渲染中间层与资源生命周期协议</h2>
+
+      <h3>5.1 高层 2D 绘制原语（替代纯碎三角形）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 170px;">原语类型</th>
+              <th style="width: 280px;">携带核心数据</th>
+              <th>对多后端的收益</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>PushClip</code> / <code>PopClip</code></td>
+              <td>裁剪矩形（可选圆角遮罩）</td>
+              <td>GPU 映射 Scissor / Stencil，CPU 直接裁切像素迭代边界</td>
+            </tr>
+            <tr>
+              <td><code>DrawRect</code></td>
+              <td>边界、四角半径、填充色 / 渐变、边框、投影</td>
+              <td>GPU 单一 Instanced SDF Shader 全屏合批；CPU 走矩形 / 圆角特化快路径</td>
+            </tr>
+            <tr>
+              <td><code>DrawImage</code></td>
+              <td><code>TextureId</code>、源 UV、目标矩形、圆角、Tint</td>
+              <td>统一图片与离屏纹理绘制</td>
+            </tr>
+            <tr>
+              <td><code>DrawText</code></td>
+              <td><code>TextLayoutHandle</code>、基线 / 位置、颜色</td>
+              <td>排版与光栅化彻底委托外部适配器</td>
+            </tr>
+            <tr>
+              <td><code>DrawEffect</code></td>
+              <td><code>EffectId</code>、作用矩形、时间区间、Uniform 偏移</td>
+              <td>接入标准或自定义 Shader 动效</td>
+            </tr>
+            <tr>
+              <td><code>DrawCustom</code></td>
+              <td>用户自定义 Pass 标识与参数</td>
+              <td>嵌入 3D 场景视口等自定义渲染内容</td>
+            </tr>
+            <tr>
+              <td><code>DrawTriangles</code></td>
+              <td>顶点 / 索引切片（可选兜底）</td>
+              <td>折线图、自定义矢量路径兜底</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.2 异步快照安全与延迟资源回收</h3>
+      <div class="callout warn">
+        <div class="callout-title">跨线程消费 <code>FramePacket</code> 的三条不变量</div>
+        <ol style="margin-bottom: 0;">
+          <li><strong>完全自包含且不可变</strong>：<code>FramePacket</code> 内禁止出现指向 Widget 成员的裸指针或 <code>std::string_view</code>，所有 Uniform 与载荷打平拷贝进帧内线性缓冲。</li>
+          <li><strong>基于 Epoch 的延迟回收（Deferred Retire）</strong>：Widget 销毁或文本更新产生失效句柄（<code>TextLayoutHandle</code> / <code>EffectId</code> / <code>TextureId</code>）时不立即销毁，而是追加到 <code>FramePacket::retired_resources</code>，等渲染 Sink 消费完成或 GPU Fence 通过后再释放。</li>
+          <li><strong>Mailbox 覆盖回收守恒</strong>：新帧覆盖尚未消费的旧帧时，必须将被丢弃旧帧的 <code>retired_resources</code> 合并保留至最新帧，防止资源泄漏。</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Section 6 -->
+    <section id="sec-6">
+      <h2><span class="sec-num">06</span> 字体与文本排版协议（<code>TextLayout</code>）</h2>
+      <p>
+        不按单字符 <code>getGlyph(char32_t)</code> 设计接口，而是按<strong>“已排版的文本段（TextLayout）”</strong>抽象，彻底隔离字形图集、断行、Kerning、CJK 按需加载、合字、BiDi 与彩色 Emoji 细节：
+      </p>
+      <pre><code><span class="cm">// 核心库仅依赖外部提供的 5 个最小操作（可为 C++23 概念 / 虚接口 / 函数表）</span>
+<span class="ty">TextLayoutHandle</span> createLayout(<span class="kw">const</span> <span class="ty">FontDesc</span> &amp; font, <span class="ty">std::string_view</span> utf8, <span class="kw">float</span> max_width);
+<span class="ty">TextMetrics</span>      getLayoutMetrics(<span class="ty">TextLayoutHandle</span> handle);  <span class="cm">// width, height, ascent, line_count</span>
+<span class="ty">std::size_t</span>      hitTest(<span class="ty">TextLayoutHandle</span> handle, <span class="kw">float</span> x, <span class="kw">float</span> y); <span class="cm">// -&gt; UTF-8 byte offset</span>
+<span class="ty">Rect</span>             getCaretRect(<span class="ty">TextLayoutHandle</span> handle, <span class="ty">std::size_t</span> utf8_byte_offset);
+<span class="kw">void</span>             destroyLayout(<span class="ty">TextLayoutHandle</span> handle);     <span class="cm">// 经由延迟回收队列释放</span></code></pre>
+      <ul>
+        <li><strong>核心职责边界</strong>：GUI 核心仅维护纯逻辑文本编辑状态机（UTF-8 光标移动、选区、剪贴板交互、Undo/Redo），渲染时只发射 <code>DrawText { handle, pos, color }</code>。</li>
+        <li><strong>零痛点演进</strong>：初期用 200~300 行 <code>stb_truetype</code> 即可跑通；后期换 DirectWrite / CoreText / FreeType+HarfBuzz 时核心代码零改动。</li>
+        <li><strong>天然契合保留模式</strong>：文本与最大宽度未变化时 <code>TextLayoutHandle</code> 持久复用，零每帧重复测量开销。</li>
+      </ul>
+    </section>
+
+    <!-- Section 7 -->
+    <section id="sec-7">
+      <h2><span class="sec-num">07</span> 动画双通道与语言无关 Shader 协议</h2>
+
+      <h3 id="sec-7-1">7.1 动画快慢双通道（借鉴 Compositor / CoreAnimation）</h3>
+      <div class="diagram-card">
+        <svg viewBox="0 0 860 170" width="860" height="170" aria-label="动画快慢双通道图">
+          <defs>
+            <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-arrow)"/>
+            </marker>
+            <marker id="arr3-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent-3)"/>
+            </marker>
+          </defs>
+
+          <rect x="20" y="54" width="180" height="62" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.6"/>
+          <text x="110" y="81" text-anchor="middle" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="13" font-weight="700">Clock / VSync</text>
+          <text x="110" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">独立节拍系统服务</text>
+
+          <rect x="335" y="16" width="190" height="54" rx="10" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="1.6"/>
+          <text x="430" y="39" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="13" font-weight="700">GUI Core</text>
+          <text x="430" y="57" text-anchor="middle" fill="var(--text-muted)" font-size="11">滚动惯性 / 展开 / Docking 让位</text>
+
+          <rect x="660" y="54" width="180" height="62" rx="10" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1.8"/>
+          <text x="750" y="81" text-anchor="middle" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">Renderer / Shader</text>
+          <text x="750" y="100" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">执行合成与动效求值</text>
+
+          <!-- Slow path -->
+          <path d="M 200 72 L 250 72 L 250 43 L 333 43" fill="none" stroke="var(--svg-arrow)" stroke-width="1.6" marker-end="url(#arr3)"/>
+          <text x="275" y="33" text-anchor="middle" fill="var(--text-muted)" font-size="11">慢通道：影响布局/Hit-test</text>
+          <path d="M 525 43 L 610 43 L 610 72 L 658 72" fill="none" stroke="var(--svg-arrow)" stroke-width="1.6" marker-end="url(#arr3)"/>
+          <text x="580" y="33" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10.5">CommandBuffer</text>
+
+          <!-- Fast path -->
+          <path d="M 200 98 L 250 98 L 250 132 L 610 132 L 610 98 L 658 98" fill="none" stroke="var(--accent-3)" stroke-width="2" marker-end="url(#arr3-green)"/>
+          <text x="430" y="122" text-anchor="middle" fill="var(--accent-3)" font-weight="600" font-size="12">快通道：纯视觉 / Shader 动画（仅推 u_time / Uniform，彻底绕过 GUI！）</text>
+          <text x="430" y="150" text-anchor="middle" fill="var(--text-dim)" font-size="11">所有活跃动效 end_time 到期后自动停订 VSync，回归 0% 功耗</text>
+        </svg>
+        <div class="diagram-caption">Figure 7.1 — 布局动画慢通道与 Shader 视觉动画快通道</div>
+      </div>
+
+      <h3 id="sec-7-2">7.2 单 Pass 合批路径 vs 多 Pass ShaderToy 路径</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 210px;">形态</th>
+              <th style="width: 250px;">典型用途</th>
+              <th style="width: 110px;">离屏 Buffer</th>
+              <th>渲染成本与回收策略</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>单 Pass 快路径</strong><br><span style="color: var(--text-dim); font-size: 12px;">仅 <code>MainImage</code></span></td>
+              <td>常规控件外观（SDF 圆角 / 边框 / 投影）、颜色 / 透明度 / 进度过渡、水波纹、Spinner、流光</td>
+              <td><strong style="color: var(--accent-3);">无</strong></td>
+              <td>与普通原语一同 Instanced 合批，零额外 RenderTarget、零 Pass 切换（覆盖 ~85% UI 需求）。</td>
+            </tr>
+            <tr>
+              <td><strong>多 Pass ShaderToy 路径</strong><br><span style="color: var(--text-dim); font-size: 12px;"><code>BufferA..N</code> + <code>MainImage</code> + 可选 <code>iBackdrop</code></span></td>
+              <td>双 Pass 高斯毛玻璃、Bloom 辉光、流体 / 粒子背景、帧间反馈拖尾、自定义 ShaderToy 控件</td>
+              <td><strong style="color: var(--accent-warn);">按需局部 RT</strong></td>
+              <td>Backend 仅在动效实例存活且可见时分配局部离屏缓冲（支持 Ping-Pong 反馈与背景抓取），到期或滚出视口立即回收；CPU 软渲可降分辨率或降级。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="sec-7-3">7.3 <code>gui_slang_lib -&gt; gui -&gt; Animation -&gt; backend</code> 协议硬约定</h3>
+      <p><code>gui_core</code> 本身不含任何 Slang 代码或头文件，仅定义语言无关的 Effect 协议，靠 3 条硬约定保证资产库与任意后端严格二进制对齐：</p>
+      <div class="callout purple">
+        <ol style="margin: 0;">
+          <li><strong>资源定义流与帧绘制流分离</strong>：注册 / 热重载时下发 <code>EffectProgramDesc</code>（<code>format_id</code> 如 <code>"slang.ui.v1"</code>、Pass 拓扑图、是否需 Ping-Pong / <code>iBackdrop</code>、Uniform 大小、源码或字节码）换取轻量 <code>EffectId</code>；每帧 <code>CommandBuffer</code> 只传 <code>{ EffectId, start_time, end_time, uniform_bytes }</code>，零源码拷贝。</li>
+          <li><strong>统一标准输入槽位（Shader ABI）</strong>：所有特效共享内置上下文 <code>UiEffectContext</code>（<code>uv</code>、<code>rect_size_px</code>、<code>time</code>、<code>anim_progress</code>、<code>dpi_scale</code> 及打断过渡状态参数）以及固定通道槽位（<code>ch0 = iBackdrop</code>，<code>ch1..3 = Buffer A..C</code>）。</li>
+          <li><strong>统一二进制 Uniform 对齐规范</strong>：自定义参数块强制 <code>alignas(16)</code> 纯 POD 布局（对齐 <code>std140</code> / <code>ConstantBuffer</code> 规则，C++ 侧用 <code>static_assert</code> 校验），确保字节流可直接映射到 Vulkan / DX12 / Metal / CPU <code>-target cpp</code>。</li>
+        </ol>
+      </div>
+
+      <h3 id="sec-7-4">7.4 Slang 多后端与 CPU 软光栅协作规范（归属 <code>gui_slang_lib</code> 与 Backend）</h3>
+      <ul>
+        <li><strong>纯求值函数 + 极薄阶段壳</strong>：核心算法写成纯函数 <code>float4 eval_effect(UiEffectContext ctx, EffectParams p)</code>；GPU 后端包一层 <code>[shader("fragment")]</code>，CPU 后端经 <code>-target cpp</code> / <code>host-callable</code> 导出并由软光栅按脏矩形 2D Tile 多线程循环调用。</li>
+        <li><strong>严格遵守可移植子集</strong>：不使用 <code>ddx/ddy</code>、Wave / Subgroup 内建函数、<code>GroupMemoryBarrier</code>、<code>float16_t</code> 及依赖硬件 Mipmap 的复杂采样；纹理读取统一走自定义采样包装或缓冲读取（CPU 侧在自定义 prelude 补软采样）。</li>
+        <li><strong>CPU 混合快路径</strong>：高频常规图元（纯色 / 圆角矩形、字形 Blit）在 CPU 端走手写 SIMD 快路径，仅对自定义 ShaderToy 动效区域调用 Slang 编译出的 C++ 函数。</li>
+        <li><strong>构建期 AOT / 运行期 JIT 双选</strong>：发布版构建期用 <code>slangc</code> 预编译实现零运行时编译器依赖；开发期可接 Slang API / <code>host-callable</code> 支持实时热重载。</li>
+      </ul>
+    </section>
+
+    <!-- Section 8 -->
+    <section id="sec-8">
+      <h2><span class="sec-num">08</span> 规模估算与演进路线</h2>
+
+      <h3>8.1 纯核心库（<code>gui_core</code>）代码量估算</h3>
+      <p style="color: var(--text-muted); font-size: 13.5px;">口径：仅计零依赖 C++23 核心实现，不含渲染后端、字体适配器、<code>gui_slang_lib</code> 资产与测试。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>模块</th>
+              <th class="num-col">精简实用版</th>
+              <th class="num-col">完整生产版</th>
+              <th>核心内容</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>协议与不可变命令层</strong></td>
+              <td class="num-col">2.5k ~ 4.0k</td>
+              <td class="num-col">4.5k ~ 7.0k</td>
+              <td><code>CommandBuffer</code>、<code>FramePacket</code>、脏矩形、Epoch 延迟回收、Effect / <code>TextLayout</code> / Input 协议</td>
+            </tr>
+            <tr>
+              <td><strong>保留内核、布局与事件</strong></td>
+              <td class="num-col">7.5k ~ 12.0k</td>
+              <td class="num-col">14.0k ~ 22.0k</td>
+              <td>Arena 节点池、样式继承、脏传播、多 Pass 约束布局、Hit-test / 冒泡、焦点、动画调度</td>
+            </tr>
+            <tr>
+              <td><strong>控件库 + Docking</strong></td>
+              <td class="num-col">8.5k ~ 14.0k</td>
+              <td class="num-col">18.0k ~ 29.0k</td>
+              <td>15~20 核心控件 vs 完备控件（复杂表格 / 多行编辑 / 拖拽）+ 单窗口 Docking（Multi-Viewport 协议再 +2k~3.5k）</td>
+            </tr>
+            <tr>
+              <td><strong>文本编辑状态机</strong></td>
+              <td class="num-col">1.5k ~ 2.5k</td>
+              <td class="num-col">3.0k ~ 4.5k</td>
+              <td>UTF-8 光标、选区、Undo / Redo（依托 <code>TextLayout</code> 协议）</td>
+            </tr>
+            <tr class="total-row">
+              <td>合计（<code>gui_core</code>）</td>
+              <td class="num-col">~2.0 万 ~ 3.3 万行</td>
+              <td class="num-col">~4.0 万 ~ 6.3 万行</td>
+              <td>零平台与图形依赖，全核心可确定性单测</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>8.2 推荐分阶段落地路径</h3>
+      <div class="roadmap">
+        <div class="phase">
+          <div class="phase-tag">Phase 1</div>
+          <div>
+            <h4>最小闭环与协议冻结</h4>
+            <p>定型 <code>CommandBuffer</code>、<code>FramePacket</code>、<code>TextLayout</code>、<code>EffectProgramDesc</code> 协议；实现 Arena 节点树、脏标记、基础盒模型布局与同步拉取循环；用极简 <code>stb_truetype</code> + CPU 软渲（或单一 GPU 后端）跑通首帧。</p>
+          </div>
+        </div>
+        <div class="phase">
+          <div class="phase-tag">Phase 2</div>
+          <div>
+            <h4>约束布局、核心控件与单窗口 Docking</h4>
+            <p>完善 Flexbox 约束布局、焦点 / 事件冒泡、文本编辑状态机、15~20 个核心控件，以及单窗口 SplitTree + Tab 拖拽停靠与布局序列化。</p>
+          </div>
+        </div>
+        <div class="phase">
+          <div class="phase-tag">Phase 3</div>
+          <div>
+            <h4>异步调度与零空转闭环</h4>
+            <p>接入 <code>FrameSchedule</code>（<code>wants_vsync_frame</code> + <code>next_deadline_ns</code>）、<code>PlatformIntents</code> 回流、Mailbox 最新帧覆盖与 <code>retired_resources</code> 延迟回收，在独立渲染线程下跑通静态 0% CPU。</p>
+          </div>
+        </div>
+        <div class="phase">
+          <div class="phase-tag">Phase 4</div>
+          <div>
+            <h4><code>gui_slang_lib</code> 与多后端打通</h4>
+            <p>按协议实现标准 SDF / 动效 Slang 资产库（先单 Pass 合批路径，再补多 Pass <code>BufferA..N</code> / <code>iBackdrop</code> RenderGraph 路径），打通 Vulkan / DX12 / Metal 与 Slang <code>-target cpp</code> 软光栅。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+  (function () {
+    const root = document.documentElement;
+    const btn = document.getElementById('themeToggle');
+    function syncLabel() {
+      btn.textContent = root.getAttribute('data-theme') === 'dark' ? '切换亮色' : '切换暗色';
+    }
+    btn.addEventListener('click', function () {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      syncLabel();
+    });
+    syncLabel();
+
+    const links = Array.from(document.querySelectorAll('#toc a'));
+    const targets = links
+      .map(a => document.querySelector(a.getAttribute('href')))
+      .filter(Boolean);
+
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + entry.target.id));
+        }
+      });
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+
+    targets.forEach(t => observer.observe(t));
+  })();
+</script>
+</body>
+</html>
