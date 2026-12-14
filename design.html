@@ -514,7 +514,11 @@
     <a href="#sec-3-2" class="sub">3.2 同步与异步驱动统一</a>
     <a href="#sec-3-3" class="sub">3.3 平台副作用回流</a>
     <a href="#sec-4">4. 保留模式内核与 Docking</a>
-    <a href="#sec-5">5. 渲染中间层与资源生命周期</a>
+    <a href="#sec-5">5. 二进制绘制数据包协议</a>
+    <a href="#sec-5-1" class="sub">5.1 双区二进制内存布局</a>
+    <a href="#sec-5-2" class="sub">5.2 标准指令集与 POD 参数</a>
+    <a href="#sec-5-3" class="sub">5.3 后端解析与单次 Draw</a>
+    <a href="#sec-5-4" class="sub">5.4 异步快照与延迟回收</a>
     <a href="#sec-6">6. 字体与 TextLayout 协议</a>
     <a href="#sec-7">7. 动画双通道与 Shader 协议</a>
     <a href="#sec-7-1" class="sub">7.1 动画快慢双通道</a>
@@ -531,13 +535,13 @@
     <header class="hero">
       <div class="badges">
         <span class="badge cyan">C++23+</span>
-        <span class="badge purple">Retained Widget → CommandBuffer</span>
+        <span class="badge purple">Retained Widget → DrawPacket ABI</span>
         <span class="badge green">Zero Built-in Renderer / Font / Timer</span>
         <span class="badge">Protocol-Driven Shader Effects</span>
       </div>
       <h1><code>lcf::gui</code> 架构设计文档</h1>
       <p class="lead">
-        面向 C++23+ 的分层式、零第三方依赖核心 GUI 架构：对外提供统一的保留模式 Widget 与动画协议，中间层输出自包含、不可变的绘制指令流；不内置渲染后端、字体库、着色器编译器、定时器和线程，将调度权完全交还给宿主与 <code>async</code> 运行时。
+        面向 C++23+ 的分层式、零第三方依赖核心 GUI 架构：对外提供统一的保留模式 Widget 与动画协议，中间层输出自包含、不可变的只读二进制绘制数据包（<code>DrawPacket</code>）；不内置渲染后端、字体库、着色器编译器、定时器和线程，将调度权完全交还给宿主与 <code>async</code> 运行时。
       </p>
     </header>
 
@@ -557,7 +561,7 @@
             <tr>
               <td><strong>编程范式</strong></td>
               <td>对外统一保留模式（Retained Widget Tree）</td>
-              <td>避免维护两套控件 / 布局 / Docking；局部手绘或动态调试通过 <code>CanvasWidget</code> 直接写入原语补充。</td>
+              <td>避免维护两套控件 / 布局 / Docking；局部手绘或动态调试通过 <code>CanvasWidget</code> 直接向数据包追加原语补充。</td>
             </tr>
             <tr>
               <td><strong>驱动模式</strong></td>
@@ -571,8 +575,8 @@
             </tr>
             <tr>
               <td><strong>渲染解耦</strong></td>
-              <td>只提供接入协议，不内置渲染后端</td>
-              <td>中间层输出高层 2D 绘制原语流（<code>CommandBuffer</code>），对 Vulkan / DX12 / Metal / CPU 软光栅均友好。</td>
+              <td>只输出二进制数据包协议，不内置渲染后端</td>
+              <td>中间层输出只读内存数据包（<code>DrawPacket</code>：定长指令索引表 + 16B 对齐参数池），由 Vulkan / DX12 / Metal / CPU 软光栅各后端自主解析并决定是否走 Instanced / Indirect Draw。</td>
             </tr>
             <tr>
               <td><strong>字体解耦</strong></td>
@@ -598,7 +602,7 @@
         <svg viewBox="0 0 860 318" width="860" height="318" aria-label="四层逻辑架构图">
           <rect x="20" y="14" width="820" height="64" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.5"/>
           <text x="40" y="39" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 4 · 调度与组装层 (App + async)</text>
-          <text x="40" y="61" fill="var(--text-muted)" font-size="12.5">同步循环：Inline 直连，每帧 feedInput → tick → buildCommands → submit ｜ 异步循环：按脏通知 / Timer / VSync 唤醒，Mailbox 投递，静止 0% CPU</text>
+          <text x="40" y="61" fill="var(--text-muted)" font-size="12.5">同步循环：Inline 直连，每帧 feedInput → tick → packet_of(root) → submit ｜ 异步循环：按脏通知 / Timer / VSync 唤醒，Mailbox 投递，静止 0% CPU</text>
 
           <rect x="20" y="92" width="820" height="60" rx="10" fill="var(--svg-node)" stroke="var(--accent)" stroke-width="1.5"/>
           <text x="40" y="117" fill="var(--accent)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 3 · 保留模式接口层 (Widgets + Docking + Animation 描述)</text>
@@ -606,11 +610,11 @@
 
           <rect x="20" y="166" width="820" height="64" rx="10" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1.5"/>
           <text x="40" y="191" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 2 · 状态与计算内核 (Core Engine)</text>
-          <text x="40" y="213" fill="var(--text-muted)" font-size="12.5">Arena 节点池、样式继承、脏标记传播、多 Pass 约束布局、Hit-test &amp; Capture/Bubble 事件路由、子树命令缓存</text>
+          <text x="40" y="213" fill="var(--text-muted)" font-size="12.5">Arena 节点池、样式继承、脏标记传播、多 Pass 约束布局、Hit-test &amp; Capture/Bubble 事件路由、子树数据包缓存</text>
 
           <rect x="20" y="244" width="820" height="60" rx="10" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="1.8"/>
           <text x="40" y="269" fill="var(--text)" font-family="var(--font-mono)" font-size="13" font-weight="700">Layer 1 · 纯数据协议层 (Protocol / ABI)</text>
-          <text x="40" y="290" fill="var(--text-muted)" font-size="12.5">不可变 CommandBuffer / FramePacket、Effect 协议、TextLayout 协议、InputBatch &amp; PlatformIntents、Epoch 资源回收</text>
+          <text x="40" y="290" fill="var(--text-muted)" font-size="12.5">不可变 DrawPacket / FramePacket（双区二进制内存 ABI）、Effect 协议、TextLayout 协议、InputBatch &amp; PlatformIntents、Epoch 资源回收</text>
         </svg>
         <div class="diagram-caption">Figure 2.1 — 四层逻辑架构视图</div>
       </div>
@@ -630,7 +634,7 @@
           <rect x="245" y="16" width="370" height="74" rx="11" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="2"/>
           <text x="430" y="42" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="15" font-weight="700">gui_core (纯 C++23 零依赖)</text>
           <text x="430" y="64" text-anchor="middle" fill="var(--text-muted)" font-size="12">Widget / 布局 / 交互 / Docking / Animation 状态</text>
-          <text x="430" y="81" text-anchor="middle" fill="var(--text-dim)" font-size="11.5">CommandBuffer · Effect ABI · TextLayout ABI</text>
+          <text x="430" y="81" text-anchor="middle" fill="var(--text-dim)" font-size="11.5">DrawPacket ABI · Effect ABI · TextLayout ABI</text>
 
           <!-- Middle row -->
           <rect x="30" y="136" width="235" height="68" rx="10" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1.5"/>
@@ -645,8 +649,8 @@
 
           <rect x="595" y="136" width="235" height="68" rx="10" fill="var(--svg-node)" stroke="var(--accent-warn)" stroke-width="1.5"/>
           <text x="712" y="162" text-anchor="middle" fill="var(--accent-warn)" font-family="var(--font-mono)" font-size="13.5" font-weight="700">render_backends</text>
-          <text x="712" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="12">消费 CommandBuffer + 编译执行</text>
-          <text x="712" y="197" text-anchor="middle" fill="var(--text-dim)" font-size="11">Vulkan / DX12 / Metal / CPU 软渲</text>
+          <text x="712" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="12">自主解析 DrawPacket 执行绘制</text>
+          <text x="712" y="197" text-anchor="middle" fill="var(--text-dim)" font-size="11">VK / DX12 / Metal / CPU 软渲</text>
 
           <!-- Bottom App + async -->
           <rect x="220" y="242" width="420" height="54" rx="10" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.6"/>
@@ -741,7 +745,7 @@
       <h3 id="sec-3-1">3.1 调度结果契约（区分连续动画与离散定时）</h3>
       <p>GUI 核心不持有任何定时器，仅在每次推进后纯算术返回下一次调度需求，由 <code>async</code> 挂接 Timer 或 VSync：</p>
       <pre><code><span class="kw">struct</span> <span class="ty">FrameSchedule</span> {
-    <span class="kw">bool</span> needs_render = <span class="kw">false</span>;                      <span class="cm">// 本轮是否产生新的 CommandBuffer 需要提交 Sink</span>
+    <span class="kw">bool</span> needs_render = <span class="kw">false</span>;                      <span class="cm">// 本轮是否产生新的 DrawPacket / FramePacket 需要提交 Sink</span>
     <span class="kw">bool</span> wants_vsync_frame = <span class="kw">false</span>;                 <span class="cm">// 是否存在布局/滚动类连续动画（宿主按 VSync 推进）</span>
     <span class="ty">std::optional</span>&lt;<span class="ty">std::uint64_t</span>&gt; next_deadline_ns;  <span class="cm">// 最近一次离散定时点（光标闪烁、Tooltip 延迟、长按）</span>
 };</code></pre>
@@ -755,7 +759,7 @@
       <div class="card-grid">
         <div class="card">
           <div class="card-title"><span style="color: var(--accent);">●</span> 同步渲染循环（游戏 / 3D 编辑器）</div>
-          <p>宿主每帧顺序调用 <code>feedInput</code> → <code>tick(now)</code> → <code>draw_command_of(root)</code> → <code>submit</code>。<strong>若未脏且无活跃布局动画，直接 O(1) 返回缓存指令视图</strong>，几乎零开销。</p>
+          <p>宿主每帧顺序调用 <code>feedInput</code> → <code>tick(now)</code> → <code>packet_of(root)</code> → <code>submit</code>。<strong>若未脏且无活跃布局动画，直接 O(1) 返回缓存的只读数据包视图（<code>PacketView</code>）</strong>，几乎零开销。</p>
         </div>
         <div class="card">
           <div class="card-title"><span style="color: var(--accent-2);">●</span> 异步事件驱动（桌面应用 / 独立渲染线程）</div>
@@ -780,75 +784,225 @@
           <p>Measure / Arrange 约束布局（类 Flexbox / Box Model + 虚拟滚动），无单 Pass 布局闪烁；树形 Hit-test 支持 Capture → Target → Bubble、焦点链、Tab 导航与 IME Preedit。</p>
         </div>
         <div class="card">
-          <div class="card-title">子树命令缓存与脏矩形</div>
-          <p>支持 <code>draw_command_of(widget)</code> 子树切片缓存：未脏容器直接拼接缓存切片跳过重录，并同步输出 <code>dirty_rects</code> 供 CPU 软光栅跳过未变像素。</p>
+          <div class="card-title">子树数据包缓存与局部相对坐标</div>
+          <p>每个 Layer / 容器缓存自身的只读 <code>SubtreePacket</code>（内部采用局部相对坐标，包头记录 <code>origin_xy</code>），滚动或拖拽 Docking 面板时未脏子树<strong>零字节重编码</strong>；同步输出 <code>dirty_rects</code> 供 CPU 软光栅跳过未变像素。</p>
         </div>
         <div class="card">
           <div class="card-title">单窗口 Docking 与动态手绘出口</div>
-          <p>核心内置单窗口 SplitTree + Tab 合并拖拽 + 停靠预览 + 布局序列化（全平台含 Wayland 稳定）；Multi-Viewports 仅留可选协议抽象。局部即时手绘通过 <code>CanvasWidget</code> 补充。</p>
+          <p>核心内置单窗口 SplitTree + Tab 合并拖拽 + 停靠预览 + 布局序列化（全平台含 Wayland 稳定）；Multi-Viewports 仅留可选协议抽象。局部即时手绘通过 <code>CanvasWidget</code> 直接向当前数据包追加原语补充。</p>
         </div>
       </div>
     </section>
 
     <!-- Section 5 -->
     <section id="sec-5">
-      <h2><span class="sec-num">05</span> 渲染中间层与资源生命周期协议</h2>
+      <h2><span class="sec-num">05</span> 渲染中间层：二进制绘制数据包协议与后端消费模型</h2>
+      <p>
+        GUI 核心不再将 Widget 的绘制输出抽象为面向对象的“命令列表（Command of Widget）”，而是定性为<strong>纯二进制数据协议的生产者（Packet Producer）</strong>：对外输出一段<strong>自描述、不可变、只读的连续内存（<code>DrawPacket</code> / <code>std::span&lt;const std::byte&gt;</code>）</strong>，由指令 ID 与对齐参数构成；各后端自行解析并完全自主决定是否组织为 Instanced Draw / Indirect Draw、传统状态合批或 CPU 软光栅。
+      </p>
 
-      <h3>5.1 高层 2D 绘制原语（替代纯碎三角形）</h3>
+      <h3 id="sec-5-1">5.1 二进制内存布局（单块内存内双区分离）</h3>
+      <p>
+        为同时兼顾 <strong>CPU 线性直读零拷贝</strong> 与 <strong>现代 GPU 整包 DMA 上传 + Compute Shader 并行解码</strong>，<code>DrawPacket</code> 采用<strong>单块连续内存内双区布局</strong>：头部固定目录 + 定长指令索引表（<code>OpEntry[]</code>）+ 16 字节对齐的纯 POD 参数池（<code>PayloadArena</code>）。
+      </p>
+
+      <div class="diagram-card">
+        <svg viewBox="0 0 860 288" width="860" height="288" aria-label="DrawPacket 单块双区二进制内存布局图">
+          <defs>
+            <marker id="arr-pkt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent-3)"/>
+            </marker>
+          </defs>
+
+          <!-- Outer contiguous memory frame -->
+          <rect x="20" y="12" width="820" height="264" rx="12" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.6" stroke-dasharray="6,4"/>
+          <text x="40" y="36" fill="var(--text)" font-family="var(--font-mono)" font-size="13" font-weight="700">DrawPacket — 单块只读连续内存 (std::span&lt;const std::byte&gt;, 16B 对齐)</text>
+
+          <!-- Region 1: PacketHeader -->
+          <rect x="38" y="48" width="784" height="50" rx="8" fill="var(--svg-node-highlight)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="54" y="69" fill="var(--accent)" font-family="var(--font-mono)" font-size="12.5" font-weight="700">PacketHeader (32B · offset 0x00)</text>
+          <text x="54" y="88" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="11.5">magic · version · flags · op_count (N) · ops_offset (32) · payload_offset · total_byte_size · origin_xy</text>
+
+          <!-- Region 2: OpEntry[] -->
+          <rect x="38" y="110" width="784" height="62" rx="8" fill="var(--svg-bg)" stroke="var(--accent-2)" stroke-width="1.6"/>
+          <text x="54" y="131" fill="var(--accent-2)" font-family="var(--font-mono)" font-size="12.5" font-weight="700">OpEntry[0..N-1] · 定长指令索引表 (16B/条，GPU Compute 可按 tid 随机并行直读)</text>
+
+          <rect x="54" y="140" width="174" height="24" rx="5" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1"/>
+          <text x="141" y="156" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">[0] op_id | flags | off</text>
+
+          <rect x="236" y="140" width="174" height="24" rx="5" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1"/>
+          <text x="323" y="156" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">[1] op_id | flags | off</text>
+
+          <rect x="418" y="140" width="174" height="24" rx="5" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1"/>
+          <text x="505" y="156" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">[2] op_id | flags | off</text>
+
+          <rect x="600" y="140" width="206" height="24" rx="5" fill="var(--svg-node)" stroke="var(--accent-2)" stroke-width="1"/>
+          <text x="703" y="156" text-anchor="middle" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="11">... [N-1] op_id | flags | off</text>
+
+          <!-- Region 3: PayloadArena -->
+          <rect x="38" y="198" width="784" height="66" rx="8" fill="var(--svg-bg)" stroke="var(--accent-3)" stroke-width="1.6"/>
+
+          <rect x="54" y="206" width="160" height="26" rx="5" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1"/>
+          <text x="134" y="223" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">RectParams (64B)</text>
+
+          <rect x="222" y="206" width="150" height="26" rx="5" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1"/>
+          <text x="297" y="223" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">TextParams (32B)</text>
+
+          <rect x="380" y="206" width="245" height="26" rx="5" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1"/>
+          <text x="502" y="223" text-anchor="middle" fill="var(--text)" font-family="var(--font-mono)" font-size="11">EffectHead + Uniform (16B×k)</text>
+
+          <rect x="633" y="206" width="173" height="26" rx="5" fill="var(--svg-node)" stroke="var(--accent-3)" stroke-width="1"/>
+          <text x="719" y="223" text-anchor="middle" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="11">Image / Triangles ...</text>
+
+          <text x="54" y="252" fill="var(--accent-3)" font-family="var(--font-mono)" font-size="12" font-weight="700">PayloadArena · 16B 对齐纯 POD 参数池 (alignas(16) / std140，支持变长 Uniform 与顶点切片)</text>
+
+          <!-- Offset arrows -->
+          <path d="M 141 164 L 134 204" fill="none" stroke="var(--accent-3)" stroke-width="1.4" marker-end="url(#arr-pkt)"/>
+          <path d="M 323 164 L 297 204" fill="none" stroke="var(--accent-3)" stroke-width="1.4" marker-end="url(#arr-pkt)"/>
+          <path d="M 505 164 L 502 204" fill="none" stroke="var(--accent-3)" stroke-width="1.4" marker-end="url(#arr-pkt)"/>
+          <path d="M 703 164 L 719 204" fill="none" stroke="var(--accent-3)" stroke-width="1.4" marker-end="url(#arr-pkt)"/>
+          <text x="412" y="190" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10.5">payload_offset (相对 PayloadArena 起始地址)</text>
+        </svg>
+        <div class="diagram-caption">Figure 5.1 — DrawPacket 单块双区内存布局（定长指令索引表 + 16B 对齐 POD 参数池）</div>
+      </div>
+
+      <pre><code><span class="kw">struct alignas</span>(<span class="num">16</span>) <span class="ty">PacketHeader</span> {
+    <span class="ty">std::uint32_t</span> magic;            <span class="cm">// 魔数标识，例如 0x4C434650 ("LCFP")</span>
+    <span class="ty">std::uint16_t</span> version;          <span class="cm">// 协议 ABI 版本号</span>
+    <span class="ty">std::uint16_t</span> flags;            <span class="cm">// 包级标志（如局部坐标模式、包含屏障等）</span>
+    <span class="ty">std::uint32_t</span> op_count;         <span class="cm">// OpEntry 条数 N</span>
+    <span class="ty">std::uint32_t</span> ops_offset;       <span class="cm">// OpEntry[] 起始字节偏移（16B 对齐，默认 32）</span>
+    <span class="ty">std::uint32_t</span> payload_offset;   <span class="cm">// PayloadArena 起始字节偏移（= ops_offset + op_count * 16，天然 16B 对齐）</span>
+    <span class="ty">std::uint32_t</span> total_byte_size;  <span class="cm">// 整个 DrawPacket 总字节数（16B 对齐）</span>
+    <span class="kw">float</span>         origin_x;         <span class="cm">// 局部原点平移 X（子树缓存滚动/拖拽时零重录）</span>
+    <span class="kw">float</span>         origin_y;         <span class="cm">// 局部原点平移 Y</span>
+};
+
+<span class="kw">struct alignas</span>(<span class="num">16</span>) <span class="ty">OpEntry</span> {
+    <span class="ty">std::uint16_t</span> op_id;            <span class="cm">// 指令 ID（Rect / Image / Text / Effect / Clip / Triangles / Custom...）</span>
+    <span class="ty">std::uint16_t</span> flags;            <span class="cm">// 快速标记（eOpaque / eHasShadow / eHasAnim / ePassBarrier）</span>
+    <span class="ty">std::uint32_t</span> payload_offset;   <span class="cm">// 相对 PayloadArena 起始地址的字节偏移（16B 对齐）</span>
+    <span class="ty">std::uint32_t</span> payload_size;     <span class="cm">// 参数区字节长度（不认识的扩展 op_id 可安全跳过）</span>
+    <span class="ty">std::uint32_t</span> meta;             <span class="cm">// 扩展元数据（如 z_layer / widget_tag / 预计算 clip_hint）</span>
+};
+<span class="kw">static_assert</span>(<span class="kw">sizeof</span>(<span class="ty">PacketHeader</span>) == <span class="num">32</span> &amp;&amp; <span class="kw">sizeof</span>(<span class="ty">OpEntry</span>) == <span class="num">16</span>);</code></pre>
+
+      <ul>
+        <li><strong>二进制 ABI 硬约束</strong>：全部内置原语与扩展指令的参数结构均强制满足 <code>trivially_copyable</code>、<code>standard_layout</code>、<code>alignas(16)</code> 且无隐式填充（与第 7.3 节 Effect Uniform 的 <code>std140</code> 规则完全统一）。</li>
+        <li><strong>子树合包零解析重基址</strong>：每个缓存子树 <code>SubtreePacket</code> 均采用同构布局；合并多个子树为整帧 <code>DrawPacket</code> 时，只需顺序拷贝 <code>PayloadArena</code> 字节，并为拷贝的 <code>OpEntry::payload_offset</code> 统一加上 <code>chunk_payload_base</code>（也可按 <code>span&lt;PacketView&gt;</code> 透传 Chunk 列表）。</li>
+        <li><strong>前向兼容与工具链友好</strong>：每条 <code>OpEntry</code> 显式携带 <code>payload_size</code>，未知扩展指令可安全跳过；包内无任何裸指针，天然支持跨线程快照、字节级确定性单测、录制回放与跨进程 IPC。</li>
+      </ul>
+
+      <h3 id="sec-5-2">5.2 标准指令集与高层 2D 原语参数</h3>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th style="width: 170px;">原语类型</th>
-              <th style="width: 280px;">携带核心数据</th>
+              <th style="width: 170px;"><code>op_id</code> 指令</th>
+              <th style="width: 280px;"><code>PayloadArena</code> 核心 POD 参数</th>
               <th>对多后端的收益</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><code>PushClip</code> / <code>PopClip</code></td>
-              <td>裁剪矩形（可选圆角遮罩）</td>
-              <td>GPU 映射 Scissor / Stencil，CPU 直接裁切像素迭代边界</td>
+              <td>裁剪矩形、可选四角圆角半径</td>
+              <td>保持子树数据包上下文无关；GPU 后端压平为 <code>ClipBuffer</code> 走软裁剪，CPU 直接裁切像素迭代边界</td>
+            </tr>
+            <tr>
+              <td><code>PushOffset</code> / <code>PopOffset</code></td>
+              <td>局部坐标平移 <code>(dx, dy)</code>（或由 Chunk <code>origin_xy</code> 承载）</td>
+              <td>滚动、拖拽面板时子节点数据包 0 字节重写</td>
             </tr>
             <tr>
               <td><code>DrawRect</code></td>
               <td>边界、四角半径、填充色 / 渐变、边框、投影</td>
-              <td>GPU 单一 Instanced SDF Shader 全屏合批；CPU 走矩形 / 圆角特化快路径</td>
+              <td>GPU 用单个 Uber SDF Shader 合批；CPU 走矩形 / 圆角特化 SIMD 快路径</td>
             </tr>
             <tr>
               <td><code>DrawImage</code></td>
               <td><code>TextureId</code>、源 UV、目标矩形、圆角、Tint</td>
-              <td>统一图片与离屏纹理绘制</td>
+              <td>统一图片与离屏纹理绘制，GPU 侧映射为 Bindless 索引</td>
             </tr>
             <tr>
               <td><code>DrawText</code></td>
-              <td><code>TextLayoutHandle</code>、基线 / 位置、颜色</td>
-              <td>排版与光栅化彻底委托外部适配器</td>
+              <td><code>TextLayoutHandle</code>、基线位置、颜色</td>
+              <td>排版与字形展开彻底委托外部适配器，数据包体积极小</td>
             </tr>
             <tr>
               <td><code>DrawEffect</code></td>
-              <td><code>EffectId</code>、作用矩形、时间区间、Uniform 偏移</td>
-              <td>接入标准或自定义 Shader 动效</td>
+              <td>固定头（<code>EffectId</code>、矩形、时间区间、<code>uniform_size</code>）+ 紧随 <code>uniform_bytes</code></td>
+              <td>接入标准或自定义 Shader 动效；多 Pass / <code>iBackdrop</code> 动效在 <code>OpEntry::flags</code> 标记 <code>ePassBarrier</code></td>
             </tr>
             <tr>
               <td><code>DrawCustom</code></td>
-              <td>用户自定义 Pass 标识与参数</td>
+              <td>用户自定义 Pass 标识与参数字节（标记 <code>ePassBarrier</code>）</td>
               <td>嵌入 3D 场景视口等自定义渲染内容</td>
             </tr>
             <tr>
               <td><code>DrawTriangles</code></td>
-              <td>顶点 / 索引切片（可选兜底）</td>
+              <td>内联顶点 / 索引切片（兜底路径）</td>
               <td>折线图、自定义矢量路径兜底</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3>5.2 异步快照安全与延迟资源回收</h3>
+      <h3 id="sec-5-3">5.3 后端自主消费模型（现代 GPU 单次 Draw / Indirect 与多后端适配）</h3>
+      <p>
+        <code>gui_core</code> 不暴露也不绑定任何图形 API 结构（如 <code>VkDrawIndirectCommand</code>），同一份只读 <code>DrawPacket</code> 在不同后端可走出完全不同的最优执行路径：
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 210px;">消费后端</th>
+              <th style="width: 260px;">推荐解析与执行策略</th>
+              <th>关键机制</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>现代 GPU（VK / DX12 / Metal）</strong><br><span style="color: var(--text-dim); font-size: 12px;">主路径</span></td>
+              <td><strong>Mega-Batch Islands</strong>：常规 UI（~85%~95%）压成 <strong>1 次 <code>DrawInstanced(6, N)</code></strong>（或 GPU 剔除后 <code>drawCount=1</code> 的 <code>DrawIndirect</code>）</td>
+              <td>① <strong>Shader 软裁剪</strong>替代硬件 Scissor（白赚抗锯齿圆角裁剪，VS 阶段做外接框 Clamp 防空像素）；② <strong>Bindless 纹理</strong>统一索引图片与字体 Atlas；③ <strong>统一 Premultiplied Alpha</strong>（<code>One / OneMinusSrcAlpha</code>）；④ <strong>Uber Pipeline</strong> 收拢高频原语与内置单 Pass 动效。</td>
+            </tr>
+            <tr>
+              <td><strong>现代 GPU</strong><br><span style="color: var(--text-dim); font-size: 12px;">极致 GPU-Driven 路径</span></td>
+              <td><strong>整块 <code>DrawPacket</code> 1 次 DMA 上传至 SSBO / ByteAddressBuffer</strong>，由 Compute Shader 并行读取定长 <code>OpEntry[tid]</code></td>
+              <td>CPU 侧接近 <strong>0 解析开销</strong>；GPU 直接完成视口剔除并生成 <code>DrawInstanced</code> / <code>DrawIndexedIndirect</code> 参数包。</td>
+            </tr>
+            <tr>
+              <td><strong>现代 GPU</strong><br><span style="color: var(--text-dim); font-size: 12px;">变长网格与子树分槽</span></td>
+              <td><strong><code>MultiDrawIndirect</code></strong>（<code>vkCmdDrawIndexedIndirect</code> / <code>ExecuteIndirect</code> + 32-bit Root Constant / Metal ICB）</td>
+              <td>适用于 <code>DrawTriangles</code>（类 ImGui 变长三角切片）或保留式 GPU 子树槽位：隐藏子树仅将 <code>instanceCount</code> 置 0，调整 Z-Order 仅重排轻量命令 / 索引表。</td>
+            </tr>
+            <tr>
+              <td><strong>传统 GPU</strong><br><span style="color: var(--text-dim); font-size: 12px;">OpenGL / WebGL / GLES</span></td>
+              <td>CPU 侧顺序遍历 <code>OpEntry[]</code>，按纹理与 Scissor 状态切批</td>
+              <td>无需 Bindless 或 Compute 支持，零协议改动。</td>
+            </tr>
+            <tr>
+              <td><strong>CPU 软光栅</strong></td>
+              <td>直接原地指针读取 <code>OpEntry[] + PayloadArena</code>，结合 <code>dirty_rects</code> 跑 2D Tile + SIMD</td>
+              <td>零序列化转码开销，常规图元走手写快路径。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout green">
+        <div class="callout-title">断批边界说明（Mega-Batch Islands）</div>
+        <p style="margin: 0;">
+          仅当 <code>OpEntry::flags</code> 命中 <code>ePassBarrier</code>（如需要背景抓取 <code>iBackdrop</code> 的毛玻璃、多 Pass ShaderToy 反馈缓冲、<code>DrawCustom</code> 3D 视口或超重度独立 PSO 特效）时切分 RenderPass / 批次。无此类特效的常规界面严格为 <strong>1 次 Draw</strong>；含 <em>k</em> 个毛玻璃面板时也仅退化为 <strong>O(<em>k</em>) 次 Pass 切分</strong>，与 Widget 总数彻底解耦。
+        </p>
+      </div>
+
+      <h3 id="sec-5-4">5.4 异步快照安全与延迟资源回收</h3>
       <div class="callout warn">
         <div class="callout-title">跨线程消费 <code>FramePacket</code> 的三条不变量</div>
         <ol style="margin-bottom: 0;">
-          <li><strong>完全自包含且不可变</strong>：<code>FramePacket</code> 内禁止出现指向 Widget 成员的裸指针或 <code>std::string_view</code>，所有 Uniform 与载荷打平拷贝进帧内线性缓冲。</li>
+          <li><strong>完全自包含且不可变</strong>：<code>FramePacket</code> 封装只读 <code>DrawPacket</code>（或 Chunk 视图）、<code>dirty_rects</code>、<code>retired_resources</code> 与 <code>PlatformIntents</code>；禁止出现指向 Widget 成员的裸指针或 <code>std::string_view</code>，所有参数与 Uniform 打平写入 <code>PayloadArena</code>。</li>
           <li><strong>基于 Epoch 的延迟回收（Deferred Retire）</strong>：Widget 销毁或文本更新产生失效句柄（<code>TextLayoutHandle</code> / <code>EffectId</code> / <code>TextureId</code>）时不立即销毁，而是追加到 <code>FramePacket::retired_resources</code>，等渲染 Sink 消费完成或 GPU Fence 通过后再释放。</li>
           <li><strong>Mailbox 覆盖回收守恒</strong>：新帧覆盖尚未消费的旧帧时，必须将被丢弃旧帧的 <code>retired_resources</code> 合并保留至最新帧，防止资源泄漏。</li>
         </ol>
@@ -868,9 +1022,9 @@
 <span class="ty">Rect</span>             getCaretRect(<span class="ty">TextLayoutHandle</span> handle, <span class="ty">std::size_t</span> utf8_byte_offset);
 <span class="kw">void</span>             destroyLayout(<span class="ty">TextLayoutHandle</span> handle);     <span class="cm">// 经由延迟回收队列释放</span></code></pre>
       <ul>
-        <li><strong>核心职责边界</strong>：GUI 核心仅维护纯逻辑文本编辑状态机（UTF-8 光标移动、选区、剪贴板交互、Undo/Redo），渲染时只发射 <code>DrawText { handle, pos, color }</code>。</li>
+        <li><strong>核心职责边界</strong>：GUI 核心仅维护纯逻辑文本编辑状态机（UTF-8 光标移动、选区、剪贴板交互、Undo/Redo），编码数据包时只写入极简的 <code>DrawText { handle, pos, color }</code> POD 参数。</li>
         <li><strong>零痛点演进</strong>：初期用 200~300 行 <code>stb_truetype</code> 即可跑通；后期换 DirectWrite / CoreText / FreeType+HarfBuzz 时核心代码零改动。</li>
-        <li><strong>天然契合保留模式</strong>：文本与最大宽度未变化时 <code>TextLayoutHandle</code> 持久复用，零每帧重复测量开销。</li>
+        <li><strong>保留模式与 GPU 持久池红利</strong>：文本与最大宽度未变化时 <code>TextLayoutHandle</code> 持久复用，零每帧重复测量开销；现代 GPU 后端还可与 <code>FontAdapter</code> 协作，在 <code>createLayout()</code> 时即将字形 Quad 持久化驻留 GPU 字形池，每帧解析到 <code>DrawText</code> 时直接映射为 Instanced / Indirect 区间，免去 CPU 逐字展开。</li>
       </ul>
     </section>
 
@@ -906,11 +1060,11 @@
           <path d="M 200 72 L 250 72 L 250 43 L 333 43" fill="none" stroke="var(--svg-arrow)" stroke-width="1.6" marker-end="url(#arr3)"/>
           <text x="275" y="33" text-anchor="middle" fill="var(--text-muted)" font-size="11">慢通道：影响布局/Hit-test</text>
           <path d="M 525 43 L 610 43 L 610 72 L 658 72" fill="none" stroke="var(--svg-arrow)" stroke-width="1.6" marker-end="url(#arr3)"/>
-          <text x="580" y="33" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10.5">CommandBuffer</text>
+          <text x="580" y="33" text-anchor="middle" fill="var(--text-dim)" font-family="var(--font-mono)" font-size="10.5">DrawPacket</text>
 
           <!-- Fast path -->
           <path d="M 200 98 L 250 98 L 250 132 L 610 132 L 610 98 L 658 98" fill="none" stroke="var(--accent-3)" stroke-width="2" marker-end="url(#arr3-green)"/>
-          <text x="430" y="122" text-anchor="middle" fill="var(--accent-3)" font-weight="600" font-size="12">快通道：纯视觉 / Shader 动画（仅推 u_time / Uniform，彻底绕过 GUI！）</text>
+          <text x="430" y="122" text-anchor="middle" fill="var(--accent-3)" font-weight="600" font-size="12">快通道：纯视觉 / Shader 动画（仅推 8B 全局时间，0 重建数据包与重放单次 Draw！）</text>
           <text x="430" y="150" text-anchor="middle" fill="var(--text-dim)" font-size="11">所有活跃动效 end_time 到期后自动停订 VSync，回归 0% 功耗</text>
         </svg>
         <div class="diagram-caption">Figure 7.1 — 布局动画慢通道与 Shader 视觉动画快通道</div>
@@ -932,13 +1086,13 @@
               <td><strong>单 Pass 快路径</strong><br><span style="color: var(--text-dim); font-size: 12px;">仅 <code>MainImage</code></span></td>
               <td>常规控件外观（SDF 圆角 / 边框 / 投影）、颜色 / 透明度 / 进度过渡、水波纹、Spinner、流光</td>
               <td><strong style="color: var(--accent-3);">无</strong></td>
-              <td>与普通原语一同 Instanced 合批，零额外 RenderTarget、零 Pass 切换（覆盖 ~85% UI 需求）。</td>
+              <td>与普通原语一同合入 Mega-Batch 单次 Draw，零额外 RenderTarget、零 Pass 切换（覆盖 ~85% UI 需求）。</td>
             </tr>
             <tr>
               <td><strong>多 Pass ShaderToy 路径</strong><br><span style="color: var(--text-dim); font-size: 12px;"><code>BufferA..N</code> + <code>MainImage</code> + 可选 <code>iBackdrop</code></span></td>
               <td>双 Pass 高斯毛玻璃、Bloom 辉光、流体 / 粒子背景、帧间反馈拖尾、自定义 ShaderToy 控件</td>
               <td><strong style="color: var(--accent-warn);">按需局部 RT</strong></td>
-              <td>Backend 仅在动效实例存活且可见时分配局部离屏缓冲（支持 Ping-Pong 反馈与背景抓取），到期或滚出视口立即回收；CPU 软渲可降分辨率或降级。</td>
+              <td>在 <code>OpEntry::flags</code> 标记 <code>ePassBarrier</code> 切分批次；Backend 仅在动效实例存活且可见时分配局部离屏缓冲（支持 Ping-Pong 反馈与背景抓取），到期或滚出视口立即回收；CPU 软渲可降分辨率或降级。</td>
             </tr>
           </tbody>
         </table>
@@ -948,9 +1102,9 @@
       <p><code>gui_core</code> 本身不含任何 Slang 代码或头文件，仅定义语言无关的 Effect 协议，靠 3 条硬约定保证资产库与任意后端严格二进制对齐：</p>
       <div class="callout purple">
         <ol style="margin: 0;">
-          <li><strong>资源定义流与帧绘制流分离</strong>：注册 / 热重载时下发 <code>EffectProgramDesc</code>（<code>format_id</code> 如 <code>"slang.ui.v1"</code>、Pass 拓扑图、是否需 Ping-Pong / <code>iBackdrop</code>、Uniform 大小、源码或字节码）换取轻量 <code>EffectId</code>；每帧 <code>CommandBuffer</code> 只传 <code>{ EffectId, start_time, end_time, uniform_bytes }</code>，零源码拷贝。</li>
+          <li><strong>资源定义流与帧数据包分离</strong>：注册 / 热重载时下发 <code>EffectProgramDesc</code>（<code>format_id</code> 如 <code>"slang.ui.v1"</code>、Pass 拓扑图、是否需 Ping-Pong / <code>iBackdrop</code>、Uniform 大小、源码或字节码）换取轻量 <code>EffectId</code>；每帧 <code>DrawPacket</code> 只在 <code>PayloadArena</code> 中携带 <code>{ EffectId, start_time, end_time, uniform_bytes }</code>，零源码拷贝。</li>
           <li><strong>统一标准输入槽位（Shader ABI）</strong>：所有特效共享内置上下文 <code>UiEffectContext</code>（<code>uv</code>、<code>rect_size_px</code>、<code>time</code>、<code>anim_progress</code>、<code>dpi_scale</code> 及打断过渡状态参数）以及固定通道槽位（<code>ch0 = iBackdrop</code>，<code>ch1..3 = Buffer A..C</code>）。</li>
-          <li><strong>统一二进制 Uniform 对齐规范</strong>：自定义参数块强制 <code>alignas(16)</code> 纯 POD 布局（对齐 <code>std140</code> / <code>ConstantBuffer</code> 规则，C++ 侧用 <code>static_assert</code> 校验），确保字节流可直接映射到 Vulkan / DX12 / Metal / CPU <code>-target cpp</code>。</li>
+          <li><strong>统一二进制 Uniform 对齐规范</strong>：自定义参数块与第 5.1 节 <code>PayloadArena</code> 共享同一套二进制约定——强制 <code>alignas(16)</code> 纯 POD 布局（对齐 <code>std140</code> / <code>ConstantBuffer</code> 规则，C++ 侧用 <code>static_assert</code> 校验），确保字节流可直接映射到 Vulkan / DX12 / Metal / CPU <code>-target cpp</code>。</li>
         </ol>
       </div>
 
@@ -981,10 +1135,10 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong>协议与不可变命令层</strong></td>
+              <td><strong>协议与不可变数据包层</strong></td>
               <td class="num-col">2.5k ~ 4.0k</td>
               <td class="num-col">4.5k ~ 7.0k</td>
-              <td><code>CommandBuffer</code>、<code>FramePacket</code>、脏矩形、Epoch 延迟回收、Effect / <code>TextLayout</code> / Input 协议</td>
+              <td><code>DrawPacket</code>（双区二进制布局）、<code>FramePacket</code>、子树重基址、脏矩形、Epoch 延迟回收、Effect / <code>TextLayout</code> / Input 协议</td>
             </tr>
             <tr>
               <td><strong>保留内核、布局与事件</strong></td>
@@ -1020,7 +1174,7 @@
           <div class="phase-tag">Phase 1</div>
           <div>
             <h4>最小闭环与协议冻结</h4>
-            <p>定型 <code>CommandBuffer</code>、<code>FramePacket</code>、<code>TextLayout</code>、<code>EffectProgramDesc</code> 协议；实现 Arena 节点树、脏标记、基础盒模型布局与同步拉取循环；用极简 <code>stb_truetype</code> + CPU 软渲（或单一 GPU 后端）跑通首帧。</p>
+            <p>定型 <code>DrawPacket</code>（双区二进制 ABI）、<code>FramePacket</code>、<code>TextLayout</code>、<code>EffectProgramDesc</code> 协议；实现 Arena 节点树、脏标记、基础盒模型布局与同步拉取循环；用极简 <code>stb_truetype</code> + CPU 软渲（或单一 GPU 后端）跑通首帧。</p>
           </div>
         </div>
         <div class="phase">
@@ -1041,7 +1195,7 @@
           <div class="phase-tag">Phase 4</div>
           <div>
             <h4><code>gui_slang_lib</code> 与多后端打通</h4>
-            <p>按协议实现标准 SDF / 动效 Slang 资产库（先单 Pass 合批路径，再补多 Pass <code>BufferA..N</code> / <code>iBackdrop</code> RenderGraph 路径），打通 Vulkan / DX12 / Metal 与 Slang <code>-target cpp</code> 软光栅。</p>
+            <p>按协议实现标准 SDF / 动效 Slang 资产库，落地现代 GPU 的 <strong>Mega-Batch / Indirect Draw（含可选 Compute 并行解码 <code>DrawPacket</code>）</strong> 与多 Pass <code>BufferA..N</code> / <code>iBackdrop</code> RenderGraph 路径，打通 Vulkan / DX12 / Metal 与 Slang <code>-target cpp</code> 软光栅。</p>
           </div>
         </div>
       </div>
